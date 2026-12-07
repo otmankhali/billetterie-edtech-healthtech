@@ -1,0 +1,146 @@
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scanner QR - Billetterie EdTech × HealthTech</title>
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f3f4f6;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+
+    .container {
+      max-width: 500px;
+      margin: 30px auto;
+      background: white;
+      padding: 25px;
+      border-radius: 12px;
+      box-shadow: 0 2px 10px #ddd;
+    }
+
+    h2 {
+      color: #17365d;
+    }
+
+    button {
+      padding: 13px 20px;
+      margin: 10px 5px;
+      border: none;
+      border-radius: 7px;
+      background: #1769aa;
+      color: white;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    button:disabled {
+      background: #999;
+    }
+
+    #lecteurQR {
+      width: 100%;
+      margin-top: 20px;
+    }
+
+    #resultat {
+      margin-top: 20px;
+      padding: 12px;
+      background: #f0f4f8;
+      border-radius: 7px;
+      overflow-wrap: anywhere;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h2>Billetterie numérique</h2>
+    <p>Séminaire EdTech × HealthTech</p>
+    <p>12 décembre 2026 — FSE Rabat</p>
+
+    <button id="ouvrir" onclick="demarrerScanner()">
+      Ouvrir la caméra
+    </button>
+
+    <button id="fermer" onclick="arreterScanner()" hidden>
+      Fermer la caméra
+    </button>
+
+    <div id="lecteurQR"></div>
+
+    <div id="resultat">
+      En attente du démarrage du scanner...
+    </div>
+  </div>
+
+  <script>
+    let scannerQR = null;
+    let scannerActif = false;
+
+    async function demarrerScanner() {
+      const resultat = document.getElementById("resultat");
+      const ouvrir = document.getElementById("ouvrir");
+      const fermer = document.getElementById("fermer");
+
+      if (typeof Html5Qrcode === "undefined") {
+        resultat.textContent = "Impossible de charger la bibliothèque du scanner.";
+        return;
+      }
+
+      try {
+        ouvrir.disabled = true;
+        resultat.textContent = "Demande d'accès à la caméra...";
+
+        scannerQR = new Html5Qrcode("lecteurQR");
+
+        await scannerQR.start(
+          { facingMode: "environment" },
+          {
+            fps: 10,
+            qrbox: { width: 250, height: 250 }
+          },
+          async function(texteDecode) {
+            resultat.textContent = "QR code détecté : " + texteDecode;
+            await arreterScanner();
+          },
+          function() {}
+        );
+
+        scannerActif = true;
+        ouvrir.hidden = true;
+        fermer.hidden = false;
+        resultat.textContent = "Caméra active. Présentez un QR code.";
+
+      } catch (erreur) {
+        resultat.textContent =
+          "Erreur caméra : " + (erreur.message || erreur);
+
+        ouvrir.disabled = false;
+        scannerQR = null;
+      }
+    }
+
+    async function arreterScanner() {
+      if (scannerQR && scannerActif) {
+        await scannerQR.stop();
+        scannerQR.clear();
+      }
+
+      scannerQR = null;
+      scannerActif = false;
+
+      document.getElementById("ouvrir").hidden = false;
+      document.getElementById("ouvrir").disabled = false;
+      document.getElementById("fermer").hidden = true;
+    }
+  </script>
+</body>
+</html>
