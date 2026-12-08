@@ -4,143 +4,252 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Scanner QR - Billetterie EdTech × HealthTech</title>
+  <meta name="referrer" content="no-referrer">
+  <title>Scanner des billets - EdTech × HealthTech</title>
 
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 
   <style>
     body {
       font-family: Arial, sans-serif;
-      background: #f3f4f6;
+      background: #f4f6f8;
       margin: 0;
       padding: 20px;
-      text-align: center;
+      color: #202124;
     }
 
-    .container {
-      max-width: 500px;
-      margin: 30px auto;
+    .conteneur {
+      max-width: 520px;
+      margin: 20px auto;
+      padding: 22px;
       background: white;
-      padding: 25px;
       border-radius: 12px;
-      box-shadow: 0 2px 10px #ddd;
+      box-shadow: 0 2px 10px #00000012;
     }
 
     h2 {
-      color: #17365d;
+      color: #174a70;
+      text-align: center;
+    }
+
+    p {
+      line-height: 1.5;
     }
 
     button {
-      padding: 13px 20px;
-      margin: 10px 5px;
-      border: none;
-      border-radius: 7px;
-      background: #1769aa;
+      width: 100%;
+      padding: 13px;
+      margin-top: 12px;
+      border: 0;
+      border-radius: 6px;
+      background: #176b45;
       color: white;
       font-size: 16px;
       cursor: pointer;
     }
 
     button:disabled {
-      background: #999;
+      opacity: 0.6;
     }
 
-    #lecteurQR {
+    #reader {
       width: 100%;
-      margin-top: 20px;
+      margin-top: 18px;
     }
 
-    #resultat {
-      margin-top: 20px;
+    #message {
+      margin-top: 15px;
       padding: 12px;
-      background: #f0f4f8;
-      border-radius: 7px;
+      border-radius: 6px;
+      background: #e8f0fe;
       overflow-wrap: anywhere;
+    }
+
+    .erreur {
+      background: #fde8e7 !important;
+      color: #a12622;
+    }
+
+    .succes {
+      background: #e3f5e9 !important;
+      color: #176b45;
+    }
+
+    iframe {
+      display: none;
     }
   </style>
 </head>
 
 <body>
-  <div class="container">
-    <h2>Billetterie numérique</h2>
-    <p>Séminaire EdTech × HealthTech</p>
-    <p>12 décembre 2026 — FSE Rabat</p>
 
-    <button id="ouvrir" onclick="demarrerScanner()">
-      Ouvrir la caméra
+  <div class="conteneur">
+    <h2>Scanner des billets</h2>
+
+    <p>
+      Sélectionnez « Démarrer le scan » et présentez le QR code du billet
+      devant la caméra.
+    </p>
+
+    <button id="boutonDemarrer" onclick="demarrerScanner()">
+      Démarrer le scan
     </button>
 
-    <button id="fermer" onclick="arreterScanner()" hidden>
-      Fermer la caméra
+    <button id="boutonArreter" onclick="arreterScanner()" disabled>
+      Arrêter la caméra
     </button>
 
-    <div id="lecteurQR"></div>
+    <div id="reader"></div>
 
-    <div id="resultat">
-      En attente du démarrage du scanner...
+    <div id="message">
+      En attente du démarrage de la caméra.
     </div>
+
+    <iframe name="resultFrame" id="resultFrame"></iframe>
   </div>
 
   <script>
-    let scannerQR = null;
-    let scannerActif = false;
+    const URL_APPS_SCRIPT =
+      "https://script.google.com/macros/s/AKfycbwu5dx-tEgeVbcEAo053i603ks6_aIh_MOOWGeHKAU30Mua0eGTUwoPul0fLI7Bm1yoFw/exec";
+
+    let scanner = null;
+    let scanEnCours = false;
+    let nonce = null;
+
+    function afficherMessage(texte, classe) {
+      const zone = document.getElementById("message");
+      zone.textContent = texte;
+      zone.className = classe || "";
+    }
+
+    function lireNonce() {
+      const fragment = window.location.hash;
+
+      if (!fragment.startsWith("#nonce=")) {
+        return null;
+      }
+
+      return decodeURIComponent(fragment.substring(7));
+    }
 
     async function demarrerScanner() {
-      const resultat = document.getElementById("resultat");
-      const ouvrir = document.getElementById("ouvrir");
-      const fermer = document.getElementById("fermer");
+      if (scanEnCours) return;
 
-      if (typeof Html5Qrcode === "undefined") {
-        resultat.textContent = "Impossible de charger la bibliothèque du scanner.";
+      nonce = lireNonce();
+
+      if (!nonce) {
+        afficherMessage(
+          "Session de scan absente. Ouvrez le scanner depuis l'application de contrôle.",
+          "erreur"
+        );
         return;
       }
 
+      if (typeof Html5Qrcode === "undefined") {
+        afficherMessage(
+          "Impossible de charger la bibliothèque du scanner. Vérifiez votre connexion Internet.",
+          "erreur"
+        );
+        return;
+      }
+
+      scanner = new Html5Qrcode("reader");
+
+      afficherMessage("Demande d'accès à la caméra...", "");
+
       try {
-        ouvrir.disabled = true;
-        resultat.textContent = "Demande d'accès à la caméra...";
-
-        scannerQR = new Html5Qrcode("lecteurQR");
-
-        await scannerQR.start(
+        await scanner.start(
           { facingMode: "environment" },
           {
             fps: 10,
             qrbox: { width: 250, height: 250 }
           },
-          async function(texteDecode) {
-            resultat.textContent = "QR code détecté : " + texteDecode;
-            await arreterScanner();
-          },
+          traiterQR,
           function() {}
         );
 
-        scannerActif = true;
-        ouvrir.hidden = true;
-        fermer.hidden = false;
-        resultat.textContent = "Caméra active. Présentez un QR code.";
+        scanEnCours = true;
+        document.getElementById("boutonDemarrer").disabled = true;
+        document.getElementById("boutonArreter").disabled = false;
+
+        afficherMessage("Caméra active. Présentez le QR code.", "");
 
       } catch (erreur) {
-        resultat.textContent =
-          "Erreur caméra : " + (erreur.message || erreur);
-
-        ouvrir.disabled = false;
-        scannerQR = null;
+        afficherMessage(
+          "Impossible d'ouvrir la caméra : " + erreur,
+          "erreur"
+        );
       }
+    }
+
+    async function traiterQR(texteDecode) {
+      if (!texteDecode || !scanEnCours) return;
+
+      scanEnCours = false;
+
+      document.getElementById("boutonDemarrer").disabled = true;
+      document.getElementById("boutonArreter").disabled = true;
+
+      try {
+        await scanner.stop();
+      } catch (erreur) {}
+
+      const ticketID = texteDecode.trim();
+
+      if (!ticketID.startsWith("EDTECH-")) {
+        afficherMessage(
+          "QR code non reconnu : il ne semble pas correspondre à un billet EdTech × HealthTech.",
+          "erreur"
+        );
+        document.getElementById("boutonDemarrer").disabled = false;
+        return;
+      }
+
+      afficherMessage("QR code lu. Transmission du billet en cours...", "");
+
+      const formulaire = document.createElement("form");
+      formulaire.method = "POST";
+      formulaire.action = URL_APPS_SCRIPT;
+      formulaire.target = "resultFrame";
+
+      const champNonce = document.createElement("input");
+      champNonce.type = "hidden";
+      champNonce.name = "nonce";
+      champNonce.value = nonce;
+
+      const champTicket = document.createElement("input");
+      champTicket.type = "hidden";
+      champTicket.name = "ticketID";
+      champTicket.value = ticketID;
+
+      formulaire.appendChild(champNonce);
+      formulaire.appendChild(champTicket);
+
+      document.body.appendChild(formulaire);
+      formulaire.submit();
+      formulaire.remove();
+
+      afficherMessage(
+        "QR code transmis. Retournez à l'onglet de contrôle pour consulter le billet.",
+        "succes"
+      );
     }
 
     async function arreterScanner() {
-      if (scannerQR && scannerActif) {
-        await scannerQR.stop();
-        scannerQR.clear();
+      if (scanner && scanEnCours) {
+        try {
+          await scanner.stop();
+        } catch (erreur) {}
       }
 
-      scannerQR = null;
-      scannerActif = false;
+      scanEnCours = false;
 
-      document.getElementById("ouvrir").hidden = false;
-      document.getElementById("ouvrir").disabled = false;
-      document.getElementById("fermer").hidden = true;
+      document.getElementById("boutonDemarrer").disabled = false;
+      document.getElementById("boutonArreter").disabled = true;
+
+      afficherMessage("Caméra arrêtée.", "");
     }
   </script>
+
 </body>
 </html>
